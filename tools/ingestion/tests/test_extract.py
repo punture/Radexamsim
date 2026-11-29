@@ -3,7 +3,6 @@
 import hashlib
 import io
 import json
-import stat
 
 import numpy as np
 import pytest
@@ -32,7 +31,7 @@ def group(pipeline, key, locator, variant=None):
     return gs[0]
 
 
-def test_derivative_records_have_required_fields(pipeline):
+def test_derivative_records_have_required_fields(pipeline, assert_private):
     doc = pipeline.derivatives
     assert doc["format"] == "sim-ingest-derivatives@1"
     assert doc["derivatives"]
@@ -42,7 +41,7 @@ def test_derivative_records_have_required_fields(pipeline):
         assert d["method"] in ("original_embedded", "format_converted", "dicom_export")
         data = (pipeline.deriv / d["file"]).read_bytes()
         assert sha(data) == d["sha256"] and len(data) == d["byteSize"]
-        assert stat.S_IMODE((pipeline.deriv / d["file"]).stat().st_mode) == 0o600
+        assert_private(pipeline.deriv / d["file"], is_dir=False)
 
 
 def test_pptx_embedded_original_bytes_unchanged(pipeline):
@@ -136,15 +135,11 @@ def test_extract_refuses_existing_output_and_non_quarantine(pipeline, tmp_path):
 
 
 @pytest.mark.parametrize("fake_text,expected", [("Name: Test Person 12345678", "high"), ("", "low")])
-def test_ocr_path_with_fake_tesseract(tmp_path, monkeypatch, fake_text, expected):
+def test_ocr_path_with_fake_tesseract(fake_tesseract, fake_text, expected):
     """OCR is optional; when tesseract exists its text is pattern-checked (never stored)."""
     from ingest import ocr
 
-    script = tmp_path / "bin" / "tesseract"
-    script.parent.mkdir()
-    script.write_text(f"#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'tesseract 9.9'; exit 0; fi\nprintf '%s' '{fake_text}'\n")
-    script.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{script.parent}:/usr/bin:/bin")
+    fake_tesseract(fake_text)
     assert ocr.ocr_status()["available"] is True
     text = ocr.run_ocr(b"\x89PNG fake", ".png")
     findings = ocr.ocr_findings(text, "slide 1 image 1")

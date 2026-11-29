@@ -110,13 +110,9 @@ def test_unexpected_errors_do_not_print_paths(tmp_path, capsys):
     assert inv["unsupportedSources"] and "Secretname" not in json.dumps(inv)
 
 
-def test_extract_with_fake_ocr_flags_pixel_text(pipeline, tmp_path, monkeypatch):
+def test_extract_with_fake_ocr_flags_pixel_text(pipeline, tmp_path, fake_tesseract):
     """With tesseract present, OCR text is pattern-checked and marks burned-in annotations."""
-    script = tmp_path / "bin" / "tesseract"
-    script.parent.mkdir()
-    script.write_text("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'tesseract 9.9'; exit 0; fi\nprintf 'Name: Test Person'\n")
-    script.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{script.parent}:/usr/bin:/bin")
+    fake_tesseract("Name: Test Person")
     out = tmp_path / "deriv-ocr"
     assert cli_main(["-q", "extract", str(pipeline.qdir), "--out", str(out)]) == 0
     doc = json.loads((out / "derivatives.json").read_text())

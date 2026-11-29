@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import stat
 
 import pytest
 
@@ -11,18 +10,16 @@ from ingest.quarantine import run_quarantine
 from ingest.util import IngestError
 
 
-def mode(path):
-    return stat.S_IMODE(path.stat().st_mode)
-
-
-def test_quarantine_permissions_and_names(pipeline):
+def test_quarantine_permissions_and_names(pipeline, assert_private):
     q = pipeline.qdir
-    assert mode(q) == 0o700
+    assert_private(q, is_dir=True)
     dirs = [p for p in q.rglob("*") if p.is_dir()]
     files = [p for p in q.rglob("*") if p.is_file()]
     assert dirs and files
-    assert all(mode(d) == 0o700 for d in dirs), [oct(mode(d)) for d in dirs]
-    assert all(mode(f) == 0o600 for f in files), [(f.name, oct(mode(f))) for f in files]
+    for d in dirs:
+        assert_private(d, is_dir=True)
+    for f in files:
+        assert_private(f, is_dir=False)
     objects = [f for f in files if "objects" in f.parts]
     for obj in objects:
         digest = hashlib.sha256(obj.read_bytes()).hexdigest()

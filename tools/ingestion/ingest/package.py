@@ -23,6 +23,7 @@ from ingest.model import SEVERITY_ORDER, Finding
 from ingest.phi import scan_text
 from ingest.schema import FORMAT, MODALITIES, validate_case_import
 from ingest.util import (
+    restrict_to_owner,
     IngestError,
     copy_private,
     ensure_private_dir,
@@ -88,7 +89,7 @@ def _publish(staging: Path, out_dir: Path) -> None:
         (out_dir / "case-import.json").unlink(missing_ok=True)
         out_dir.rmdir()
     os.replace(staging, out_dir)
-    os.chmod(out_dir, 0o700)
+    restrict_to_owner(out_dir, is_dir=True)
 
 
 def _write_zip(out_dir: Path, zip_path: Path) -> None:
@@ -96,7 +97,7 @@ def _write_zip(out_dir: Path, zip_path: Path) -> None:
     names = sorted((p.relative_to(out_dir).as_posix() for p in files), key=lambda n: (n != "case-import.json", n))
     fd, tmp = tempfile.mkstemp(dir=zip_path.parent, prefix=".tmp-", suffix=".zip")
     os.close(fd)
-    os.chmod(tmp, 0o600)
+    restrict_to_owner(Path(tmp), is_dir=False)
     try:
         with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             for name in names:
@@ -108,7 +109,7 @@ def _write_zip(out_dir: Path, zip_path: Path) -> None:
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
-    os.chmod(zip_path, 0o600)
+    restrict_to_owner(zip_path, is_dir=False)
 
 
 @dataclass

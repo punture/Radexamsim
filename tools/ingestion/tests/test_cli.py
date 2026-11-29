@@ -61,11 +61,8 @@ def test_isolated_mode_entry_point(pipeline, tmp_path):
     assert inv["summary"]["rows"] == len(pipeline.inventory["rows"])
 
 
-def test_outputs_are_private(pipeline):
-    import stat
-
+def test_outputs_are_private(pipeline, assert_private):
     for root in (pipeline.out, pipeline.deriv):
-        assert stat.S_IMODE(root.stat().st_mode) == 0o700
+        assert_private(root, is_dir=True)
         for p in root.rglob("*"):
-            expected = 0o700 if p.is_dir() else 0o600
-            assert stat.S_IMODE(p.stat().st_mode) == expected, p.name
+            assert_private(p, is_dir=p.is_dir())

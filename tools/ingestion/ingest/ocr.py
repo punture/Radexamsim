@@ -16,6 +16,7 @@ from pathlib import Path
 
 from ingest.model import Finding
 from ingest.phi import scan_text
+from ingest.util import restrict_to_owner
 
 PIXEL_TEXT_NOT_CHECKED = "pixel text not checked: tesseract (OCR) is not installed"
 
@@ -51,7 +52,7 @@ def run_ocr(image_bytes: bytes, suffix: str = ".png", timeout: int = 120) -> str
     if not path:
         return None
     with tempfile.TemporaryDirectory(prefix="sim-ingest-ocr-") as tmp:
-        os.chmod(tmp, 0o700)
+        restrict_to_owner(Path(tmp), is_dir=True)
         img_path = Path(tmp) / f"frame{suffix}"
         fd = os.open(img_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "wb") as f:

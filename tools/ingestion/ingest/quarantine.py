@@ -22,6 +22,7 @@ from typing import Any
 from ingest.analysis import QUARANTINE_FORMAT, load_quarantine_manifest
 from ingest.detect import detect_type
 from ingest.util import (
+    restrict_to_owner,
     IngestError,
     copy_private,
     ensure_private_dir,
@@ -44,7 +45,8 @@ slide text and pixels may contain patient identifiers.
   * Keep it on this computer only. Do not commit it to git, do not place it in a
     cloud-synced folder (Dropbox, OneDrive, iCloud, Google Drive, Box ...), do not
     upload it or send any of it to an external AI service or cloud tool.
-  * Directories are 0700 and files 0600; do not loosen these permissions.
+  * Directories are 0700 and files 0600 (on Windows, an access control list that only the
+    current user can use); do not loosen these permissions.
   * Delete it securely when the teaching cases have been approved and imported.
 """
 
@@ -56,11 +58,11 @@ def _ext(path: Path) -> str:
 
 def enforce_permissions(qdir: Path) -> None:
     for dirpath, dirnames, filenames in os.walk(qdir):
-        os.chmod(dirpath, 0o700)
+        restrict_to_owner(Path(dirpath), is_dir=True)
         for name in filenames:
             p = Path(dirpath) / name
             if not p.is_symlink():
-                os.chmod(p, 0o600)
+                restrict_to_owner(p, is_dir=False)
 
 
 def run_quarantine(src_dir: Path, qdir: Path, progress=None) -> dict[str, Any]:

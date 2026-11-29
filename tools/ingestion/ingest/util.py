@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import getpass
 import hashlib
 import json
 import os
@@ -102,10 +103,39 @@ def restrictive_umask() -> Iterator[None]:
         os.umask(old)
 
 
+def restrict_to_owner(path: Path, *, is_dir: bool) -> None:
+    """Make ``path`` accessible to its owner only.
+
+    POSIX: mode 0700 (directories) or 0600 (files). Windows ignores POSIX mode bits, so the access
+    control list is replaced instead: inherited entries are removed, the explicit SYSTEM,
+    Administrators and OWNER RIGHTS entries that a mode-based mkdir can leave behind are removed,
+    and only the current user is granted access (a directory passes that grant on to new children).
+    If that fails the operation stops, because private output must never be left readable by others.
+    """
+    os.chmod(path, PRIVATE_DIR_MODE if is_dir else PRIVATE_FILE_MODE)
+    if os.name != "nt":
+        return
+    user = getpass.getuser()
+    grant = f"{user}:(OI)(CI)F" if is_dir else f"{user}:F"
+    result = subprocess.run(
+        [
+            "icacls", str(path),
+            "/inheritance:r",
+            "/remove:g", "*S-1-5-18", "*S-1-5-32-544", "*S-1-3-4",  # SYSTEM, Administrators, OWNER RIGHTS
+            "/grant:r", grant,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise IngestError(f"could not restrict the permissions of {Path(path).name}")
+
+
 def ensure_private_dir(path: Path) -> Path:
     path = Path(path)
     path.mkdir(mode=PRIVATE_DIR_MODE, parents=True, exist_ok=True)
-    os.chmod(path, PRIVATE_DIR_MODE)
+    restrict_to_owner(path, is_dir=True)
     return path
 
 
@@ -125,7 +155,7 @@ def write_private_bytes(path: Path, data: bytes) -> None:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(tmp)
         raise
-    os.chmod(path, PRIVATE_FILE_MODE)
+    restrict_to_owner(path, is_dir=False)
 
 
 def json_dumps(obj: Any) -> str:
@@ -155,7 +185,7 @@ def copy_private(src: Path, dst: Path) -> str:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(tmp)
         raise
-    os.chmod(dst, PRIVATE_FILE_MODE)
+    restrict_to_owner(dst, is_dir=False)
     return h.hexdigest()
 
 

@@ -5,9 +5,13 @@ File names deliberately look like identifiers (they must never leak into outputs
 
 from __future__ import annotations
 
+import getpass
 import hashlib
 import io
+import os
+import stat
 import struct
+import subprocess
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -417,3 +421,59 @@ def dicom_row(inventory: dict, modality: str) -> dict:
     rows = [r for r in inventory["rows"] if r["kind"] == "dicom_series" and r["modalityHint"] == modality]
     assert len(rows) == 1, rows
     return rows[0]
+
+
+@pytest.fixture
+def assert_private():
+    """Check that a path is private to its owner.
+
+    POSIX: mode 0700 (directories) or 0600 (files). Windows: the access control list names only the
+    current user (icacls), so no other account or group can read it.
+    """
+
+    def check(path: Path, is_dir: bool) -> None:
+        path = Path(path)
+        if os.name != "nt":
+            expected = 0o700 if is_dir else 0o600
+            assert stat.S_IMODE(path.stat().st_mode) == expected, path.name
+            return
+        listing = subprocess.run(["icacls", str(path)], capture_output=True, text=True, check=True).stdout
+        user = getpass.getuser().lower()
+        entries = []
+        for line in listing.splitlines():
+            if line.startswith(str(path)):
+                line = line[len(str(path)):]
+            if ":(" in line:
+                entries.append(line.strip())
+        assert entries, f"no access entries for {path.name}"
+        for entry in entries:
+            principal = entry.split(":(", 1)[0].lower()
+            assert principal.split("\\")[-1] == user, f"{path.name}: access for {principal}"
+
+    return check
+
+
+@pytest.fixture
+def fake_tesseract(tmp_path, monkeypatch):
+    """Put a stand-in ``tesseract`` first on PATH that prints ``text`` (shell script on POSIX, .cmd on Windows)."""
+
+    def install(text: str) -> Path:
+        bindir = tmp_path / "bin"
+        bindir.mkdir(exist_ok=True)
+        if os.name == "nt":
+            body = '@echo off\r\nif "%~1"=="--version" (\r\n  echo tesseract 9.9\r\n  exit /b 0\r\n)\r\n'
+            if text:
+                body += f"echo {text}\r\n"
+            (bindir / "tesseract.cmd").write_text(body)
+            monkeypatch.setenv("PATH", str(bindir))
+        else:
+            script = bindir / "tesseract"
+            script.write_text(
+                "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'tesseract 9.9'; exit 0; fi\n"
+                f"printf '%s' '{text}'\n"
+            )
+            script.chmod(0o755)
+            monkeypatch.setenv("PATH", os.pathsep.join([str(bindir), "/usr/bin", "/bin"]))
+        return bindir
+
+    return install
